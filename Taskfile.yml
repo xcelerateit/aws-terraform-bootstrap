@@ -1,0 +1,90 @@
+# Taskfile for Terraform backend bootstrap
+# Install Task: https://taskfile.dev/installation/
+# Run: task <task-name>
+
+version: "3"
+
+vars:
+  TFVAR_FILE: "terraform.tfvars"
+
+tasks:
+  # Verify Terraform is installed and AWS credentials are configured
+  prereqs:
+    desc: Check Terraform and AWS CLI/credentials are available
+    cmds:
+      - |
+        command -v terraform >/dev/null 2>&1 || { echo "Terraform not found. Install from https://developer.hashicorp.com/terraform/downloads"; exit 1; }
+        echo "Terraform: $(terraform version)"
+      - |
+        command -v aws >/dev/null 2>&1 || { echo "AWS CLI not found. Install from https://aws.amazon.com/cli/ or run: curl 'https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip' -o 'awscliv2.zip'"; exit 1; }
+        echo "AWS CLI: $(aws --version)"
+      - |
+        aws sts get-caller-identity >/dev/null 2>&1 || { echo "AWS credentials not configured or invalid. Configure with: aws configure"; exit 1; }
+        echo "AWS identity: $(aws sts get-caller-identity --query 'Arn' --output text)"
+
+  init:
+    desc: Initialize Terraform (download providers, prepare backend)
+    deps: [prereqs]
+    cmds:
+      - terraform init
+
+  validate:
+    desc: Validate Terraform configuration
+    deps: [init]
+    cmds:
+      - terraform validate
+
+  fmt:
+    desc: Format Terraform files
+    cmds:
+      - terraform fmt -recursive
+
+  plan:
+    desc: Plan Terraform changes (optionally with terraform.tfvars)
+    deps: [init]
+    cmds:
+      - |
+        if [ -f "{{.TFVAR_FILE}}" ]; then
+          terraform plan -var-file="{{.TFVAR_FILE}}"
+        else
+          terraform plan
+        fi
+
+  apply:
+    desc: Apply Terraform changes (interactive confirmation)
+    deps: [init]
+    cmds:
+      - |
+        if [ -f "{{.TFVAR_FILE}}" ]; then
+          terraform apply -var-file="{{.TFVAR_FILE}}"
+        else
+          terraform apply
+        fi
+
+  apply:auto:
+    desc: Apply Terraform changes without confirmation (e.g. for CI)
+    deps: [init]
+    cmds:
+      - |
+        if [ -f "{{.TFVAR_FILE}}" ]; then
+          terraform apply -auto-approve -var-file="{{.TFVAR_FILE}}"
+        else
+          terraform apply -auto-approve
+        fi
+
+  destroy:
+    desc: Destroy Terraform-managed infrastructure
+    deps: [init]
+    cmds:
+      - |
+        if [ -f "{{.TFVAR_FILE}}" ]; then
+          terraform destroy -var-file="{{.TFVAR_FILE}}"
+        else
+          terraform destroy
+        fi
+
+  # Default: run prereqs then show available commands
+  default:
+    desc: Show bootstrap workflow (run prereqs, then init -> plan -> apply)
+    cmds:
+      - task --list-all
